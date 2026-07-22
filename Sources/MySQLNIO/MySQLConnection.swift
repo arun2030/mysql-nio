@@ -14,8 +14,11 @@ public final class MySQLConnection: MySQLDatabase, Sendable {
         logger: Logger = .init(label: "codes.vapor.mysql"),
         on eventLoop: any EventLoop
     ) -> EventLoopFuture<MySQLConnection> {
+        // ChannelOptions.socket(_:_:) (raw SocketOptionLevel/SocketOptionName) doesn't exist on
+        // Windows at all - swift-nio guards the whole function with #if !(os(Windows)). Use the
+        // portable typed socketOption(_:) API for SO_REUSEADDR instead.
         let bootstrap = ClientBootstrap(group: eventLoop)
-            .channelOption(ChannelOptions.socket(SocketOptionLevel(SOL_SOCKET), SO_REUSEADDR), value: 1)
+            .channelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
         
         logger.debug("Opening new connection to \(socketAddress)")
         

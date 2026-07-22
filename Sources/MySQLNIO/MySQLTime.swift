@@ -2,6 +2,16 @@ import NIOCore
 import Logging
 import Foundation
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#elseif os(Windows)
+import ucrt
+#endif
+
 /// `MYSQL_TIME`
 ///
 /// This structure is used to send and receive `DATE`, `TIME`, `DATETIME`, and `TIMESTAMP` data directly to and from the server.
@@ -55,7 +65,15 @@ public struct MySQLTime: Equatable, MySQLDataConvertible {
         // let comps = Calendar.current.dateComponents(in: .gmt, from: date)
         var rawtime = Int(date.timeIntervalSince1970)
         var tms = tm()
+        // gmtime_r doesn't exist in ucrt - Windows' equivalent is gmtime_s, with the two
+        // parameters in the opposite order (dest first, source second) and a separate time_t
+        // local since ucrt's time_t width doesn't necessarily match Int on every Windows target.
+        #if os(Windows)
+        var windowsRawTime = time_t(rawtime)
+        _ = gmtime_s(&tms, &windowsRawTime)
+        #else
         gmtime_r(&rawtime, &tms)
+        #endif
         var microseconds = date.timeIntervalSince1970.microseconds
         if microseconds < 0.0 {
             microseconds = 1_000_000 - microseconds
@@ -124,8 +142,14 @@ public struct MySQLTime: Equatable, MySQLDataConvertible {
             ctime.tm_min = numericCast(minute)
             ctime.tm_sec = numericCast(second)
         }
+        // timegm doesn't exist in ucrt - Windows' equivalent is _mkgmtime, same signature/behavior.
+        #if os(Windows)
+        let gmSeconds = _mkgmtime(&ctime)
+        #else
+        let gmSeconds = timegm(&ctime)
+        #endif
         var date = Date(
-            timeIntervalSince1970: .init(timegm(&ctime))
+            timeIntervalSince1970: .init(gmSeconds)
         )
         if let microsecond = self.microsecond {
             let nanoseconds = numericCast(microsecond) * 1_000
